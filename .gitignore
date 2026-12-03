@@ -1,0 +1,17 @@
+# Build artifacts
+/build/
+
+# Object files
+*.o
+*.a
+*.so
+
+# Runtime files
+*.pid
+*.sock
+*.log
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
