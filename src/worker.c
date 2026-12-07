@@ -198,16 +198,27 @@ int main(int argc, char* argv[] ){
         fprintf(stderr, "Invalid shared memory header\n");
         return EXIT_FAILURE;
     }
-    if (hash_table_offset == 0 ||
-        hash_table_offset > header->total_size ||
-        sizeof(kv_hash_table) > header->total_size - hash_table_offset ||
-        hash_table_offset % _Alignof(kv_hash_table) != 0) {
+    uint64_t shared_hash_table_offset = header->hash_table_offset;
+    if (shared_hash_table_offset == 0 ||
+        shared_hash_table_offset != hash_table_offset ||
+        shared_hash_table_offset > header->total_size ||
+        sizeof(kv_hash_table) > header->total_size - shared_hash_table_offset ||
+        shared_hash_table_offset % _Alignof(kv_hash_table) != 0) {
         munmap(shm_map, KVD_SHM_SIZE);
         fprintf(stderr, "Invalid hash_table_offset\n");
         return EXIT_FAILURE;
     }
 
-    kv_hash_table *table = (kv_hash_table *)((char *)shm_map + hash_table_offset);
+    kv_hash_table *table = shm_offset_to_ptr(
+        shm_map,
+        header->total_size,
+        shared_hash_table_offset
+    );
+    if (table == NULL || table->bucket_count != KVD_HASH_BUCKETS) {
+        munmap(shm_map, KVD_SHM_SIZE);
+        fprintf(stderr, "Invalid shared hash table\n");
+        return EXIT_FAILURE;
+    }
     
     if (send_ready_message(ipc_fd, worker_id) == -1) {
         munmap(shm_map, KVD_SHM_SIZE);
