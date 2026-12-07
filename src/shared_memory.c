@@ -162,11 +162,32 @@ void *shm_alloc(void *base, size_t shm_size, size_t size)
         return NULL;
     }
 
+    if (shm_size < sizeof(shared_memory_header)) {
+        errno = EINVAL;
+        return NULL;
+    }
+
     shared_memory_header *header = (shared_memory_header *)base;
     size_t alignment = _Alignof(max_align_t);
 
+    if (header->total_size != shm_size) {
+        errno = EINVAL;
+        return NULL;
+    }
+
+    size_t minimum_offset = sizeof(shared_memory_header);
+    size_t remainder = minimum_offset % alignment;
+    if (remainder != 0) {
+        size_t padding = alignment - remainder;
+        if (minimum_offset > SIZE_MAX - padding) {
+            errno = EOVERFLOW;
+            return NULL;
+        }
+        minimum_offset += padding;
+    }
+
     uint64_t allocation_offset = header->next_alloc_offset;
-    if (allocation_offset > shm_size) {
+    if (allocation_offset < minimum_offset || allocation_offset > shm_size) {
         errno = EINVAL;
         return NULL;
     }
@@ -174,16 +195,27 @@ void *shm_alloc(void *base, size_t shm_size, size_t size)
         errno = EOVERFLOW;
         return NULL;
     }
-    uint64_t alignas_allocation_offset = (allocation_offset + alignment - 1) & ~(alignment-1);
+    uint64_t alignment_mask = (uint64_t)(alignment - 1);
+    uint64_t alignas_allocation_offset =
+        (allocation_offset + alignment - 1) & ~alignment_mask;
     if (alignas_allocation_offset > shm_size ||
         size > shm_size - alignas_allocation_offset) {
         errno = ENOMEM;
         return NULL;
     }
-    
+
+    void *allocation = shm_offset_to_ptr(
+        base,
+        shm_size,
+        alignas_allocation_offset
+    );
+    if (allocation == NULL) {
+        return NULL;
+    }
+
     header->next_alloc_offset = alignas_allocation_offset + size;
 
-    return shm_offset_to_ptr(base, shm_size, alignas_allocation_offset);
+    return allocation;
 }
 
 /* מקצה ומאתחלת טבלת גיבוב, ומחזירה את מיקומה כ-Offset משותף. */

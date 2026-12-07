@@ -10,6 +10,7 @@ CLIENT_SRC = src/client.c
 
 WORKER_TARGET = build/kvd-worker
 WORKER_SRC = src/worker.c src/shared_memory.c src/unix_socket.c
+SHM_ALLOC_TEST_TARGET = build/test-shm-alloc
 
 all: $(SERVER_TARGET) $(CLIENT_TARGET) $(WORKER_TARGET)
 
@@ -22,7 +23,16 @@ $(CLIENT_TARGET): $(CLIENT_SRC)
 $(WORKER_TARGET): $(WORKER_SRC)
 	$(CC) $(CFLAGS) $(WORKER_SRC) -o $(WORKER_TARGET) -pthread -lrt
 
-clean:
-	rm -f $(SERVER_TARGET) $(CLIENT_TARGET) $(WORKER_TARGET)
+$(SHM_ALLOC_TEST_TARGET): tests/test_shm_alloc.c src/shared_memory.c include/shared_memory.h | build
+	$(CC) $(CFLAGS) tests/test_shm_alloc.c src/shared_memory.c -o $(SHM_ALLOC_TEST_TARGET) -pthread -lrt
 
-.PHONY: all clean
+test-shm-alloc: $(SHM_ALLOC_TEST_TARGET)
+	./$(SHM_ALLOC_TEST_TARGET)
+
+build:
+	mkdir -p build
+
+clean:
+	rm -f $(SERVER_TARGET) $(CLIENT_TARGET) $(WORKER_TARGET) $(SHM_ALLOC_TEST_TARGET)
+
+.PHONY: all clean test-shm-alloc build
