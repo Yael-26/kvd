@@ -1,3 +1,4 @@
+/* הצהרות לשכבת Unix Socket, קידוד הודעות וטיפול בבקשות לקוח. */
 #ifndef UNIX_SOCKET_H
 #define UNIX_SOCKET_H
 
@@ -7,6 +8,7 @@
 #include "protocol.h"
 #include "shared_memory.h"
 
+/* ניהול Socket השרת ופעולות שליחה וקבלה אמינות. */
 int create_server_socket(void);
 int start_server_listening(int server_fd);
 int accept_client(int server_fd);
@@ -14,6 +16,7 @@ int accept_client(int server_fd);
 int recv_all(int fd, void *buffer, size_t length);
 int send_all(int fd, const void *buffer, size_t length);
 
+/* קידוד, פענוח ואימות של כותרות ו-Payload בפרוטוקול. */
 int serialize_header(const kvd_header_t *header, uint8_t *buffer);
 int deserialize_header(const uint8_t *buffer, kvd_header_t *header);
 int validate_header(const kvd_header_t *header);
@@ -52,6 +55,7 @@ int serialize_value_payload(
     size_t *payload_len
 );
 
+/* בניית תשובות ללקוח וניתוב בקשתו אל מאגר הנתונים. */
 int send_response(
     int client_fd,
     uint32_t request_id,

@@ -1,4 +1,5 @@
 
+/* תהליך Worker המקבל חיבורים מה-Master ומטפל בבקשות מול הזיכרון המשותף. */
 #include <sys/time.h>
 #include <limits.h>
 #include <stdio.h>
@@ -24,6 +25,7 @@
 #include "shared_memory.h"
 
 #define MAX_CLIENTS 128
+#define WORKER_REQUEST_FATAL_SHM_MUTEX (-2)
 #define _GNU_SOURCE
 
 
@@ -56,6 +58,7 @@ static int process_client_request(
     kv_hash_table *table
 );
 static int send_connection_closed(int ipc_fd, uint32_t worker_id);
+static int send_shm_mutex_fatal(int ipc_fd, uint32_t worker_id);
 static int receive_client_payload(client_connection *client);
 static int receive_client_fd(int ipc_fd, uint32_t worker_id);
 static int send_ready_message(int ipc_fd, uint32_t worker_id);
@@ -63,6 +66,7 @@ static void close_received_fds(struct msghdr *msg);
 static int receive_client_header(client_connection *client);
 
 
+/* מאמתת את משאבי ה-Worker ומשרתת במקביל חיבורים שהועברו אליו. */
 int main(int argc, char* argv[] ){
     if(argc != 5){
         fprintf(stderr, "Usage: kvd-worker <worker_id> <ipc_fd> <shm_fd> <hash_table_offset>\n");
@@ -216,6 +220,7 @@ int main(int argc, char* argv[] ){
     poll_fds[0].fd = ipc_fd;
     poll_fds[0].events = POLLIN;
     poll_fds[0].revents = 0;
+    int fatal_shm_mutex = 0;
     while (1) {
 
         poll_fds[0].fd = ipc_fd;
@@ -291,6 +296,11 @@ int main(int argc, char* argv[] ){
                             }
 
                             clients[i].fd = -1;
+                        } else if (result == WORKER_REQUEST_FATAL_SHM_MUTEX) {
+                            close(clients[i].fd);
+                            clients[i].fd = -1;
+                            fatal_shm_mutex = 1;
+                            break;
                         } else {
                             clients[i].header_received = 0;
                             clients[i].header_complete = 0;
@@ -333,6 +343,11 @@ int main(int argc, char* argv[] ){
                         }
 
                         clients[i].fd = -1;
+                    } else if (result == WORKER_REQUEST_FATAL_SHM_MUTEX) {
+                        close(clients[i].fd);
+                        clients[i].fd = -1;
+                        fatal_shm_mutex = 1;
+                        break;
                     } else {
                         clients[i].header_received = 0;
                         clients[i].header_complete = 0;
@@ -360,6 +375,12 @@ int main(int argc, char* argv[] ){
             } else {
                 i++;
             }
+        }
+        if (fatal_shm_mutex) {
+            if (send_shm_mutex_fatal(ipc_fd, worker_id) == -1) {
+                perror("worker: send shared-memory mutex failure");
+            }
+            break;
         }
         if (ipc_failed) {
             break;
@@ -425,10 +446,16 @@ int main(int argc, char* argv[] ){
     }
 
     close(ipc_fd);
-    munmap(shm_map, KVD_SHM_SIZE);
 
+    if (fatal_shm_mutex) {
+        return WORKER_EXIT_SHM_MUTEX_FATAL;
+    }
+
+    munmap(shm_map, KVD_SHM_SIZE);
+    return EXIT_SUCCESS;
 }
 
+/* מודיעה ל-Master שה-Worker השלים אתחול ומוכן לקבל חיבורים. */
 static int send_ready_message(int ipc_fd, uint32_t worker_id)
 {
     worker_message ready_msg = {
@@ -465,6 +492,7 @@ static int send_ready_message(int ipc_fd, uint32_t worker_id)
     return 0;
 }
 
+/* מקבלת הודעת IPC ומתאר לקוח, ומוודאת את זהות ההודעה וה-Worker. */
 static int receive_client_fd(int ipc_fd, uint32_t worker_id){
     
     worker_message worker_msg;
@@ -569,6 +597,7 @@ static int receive_client_fd(int ipc_fd, uint32_t worker_id){
     return client_fd;
 }
 
+/* סוגרת מתארים שהתקבלו בהודעת בקרה שאינה תקינה או שאינה בשימוש. */
 static void close_received_fds(struct msghdr *msg)
 {
     struct cmsghdr *cmsg;
@@ -604,6 +633,7 @@ static void close_received_fds(struct msghdr *msg)
     }
 }
 
+/* צוברת ומפענחת את כותרת הבקשה באופן הדרגתי על גבי זרם TCP מקומי. */
 static int receive_client_header(client_connection *client)
 {
     ssize_t bytes_received;
@@ -648,6 +678,7 @@ static int receive_client_header(client_connection *client)
     return 1;
 }
 
+/* צוברת את גוף הבקשה עד להשלמתו, בלי לחסום טיפול בחיבורים אחרים. */
 static int receive_client_payload(client_connection *client)
 {
     ssize_t bytes_received;
@@ -683,6 +714,7 @@ static int receive_client_payload(client_connection *client)
 
     return 1;
 }
+/* מפענחת בקשת GET/SET/DEL, מפעילה את פעולת האחסון ושולחת תשובה. */
 static int process_client_request(
     client_connection *client,
     void *shm_base,
@@ -740,6 +772,11 @@ static int process_client_request(
             sizeof(value_out),
             &value_len_out
         );
+
+        if (ret == -1 &&
+            (errno == EOWNERDEAD || errno == ENOTRECOVERABLE)) {
+            return WORKER_REQUEST_FATAL_SHM_MUTEX;
+        }
 
         if (ret == 1) {
             return send_response(
@@ -805,6 +842,11 @@ static int process_client_request(
             (uint32_t)value_len
         );
 
+        if (ret == -1 &&
+            (errno == EOWNERDEAD || errno == ENOTRECOVERABLE)) {
+            return WORKER_REQUEST_FATAL_SHM_MUTEX;
+        }
+
         if (ret == -1) {
             return send_error_response(
                 client->fd,
@@ -852,6 +894,11 @@ static int process_client_request(
             (uint32_t)key_len
         );
 
+        if (ret == -1 &&
+            (errno == EOWNERDEAD || errno == ENOTRECOVERABLE)) {
+            return WORKER_REQUEST_FATAL_SHM_MUTEX;
+        }
+
         if (ret == -1) {
             return send_error_response(
                 client->fd,
@@ -878,6 +925,7 @@ static int process_client_request(
     return -1;
 }
 
+/* מדווחת ל-Master שה-Worker סיים לטפל בחיבור לקוח. */
 static int send_connection_closed(int ipc_fd, uint32_t worker_id)
 {
     worker_message msg = {
@@ -907,6 +955,35 @@ static int send_connection_closed(int ipc_fd, uint32_t worker_id)
     if ((size_t)sent != sizeof(msg)) {
         errno = EIO;
         perror("worker: incomplete CONNECTION_CLOSED message");
+        return -1;
+    }
+
+    return 0;
+}
+
+/* מדווחת ל-Master על כשל בלתי הפיך במיוטקס של הזיכרון המשותף. */
+static int send_shm_mutex_fatal(int ipc_fd, uint32_t worker_id)
+{
+    worker_message msg = {
+        .magic = WORKER_PROTOCOL_MAGIC,
+        .version = WORKER_PROTOCOL_VERSION,
+        .type = WORKER_MSG_SHM_MUTEX_FATAL,
+        .worker_id = worker_id,
+        .pid = (int32_t)getpid()
+    };
+
+    ssize_t sent;
+
+    do {
+        sent = send(ipc_fd, &msg, sizeof(msg), MSG_NOSIGNAL);
+    } while (sent == -1 && errno == EINTR);
+
+    if (sent == -1) {
+        return -1;
+    }
+
+    if ((size_t)sent != sizeof(msg)) {
+        errno = EIO;
         return -1;
     }
 

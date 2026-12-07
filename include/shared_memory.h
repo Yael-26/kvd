@@ -1,3 +1,4 @@
+/* טיפוסים וממשק לניהול טבלת מפתח-ערך בזיכרון משותף בין תהליכים. */
 #ifndef SHARED_MEMORY_H
 #define SHARED_MEMORY_H
 #include <stdint.h>
@@ -37,6 +38,7 @@ typedef struct {
 
 
 
+/* יצירת המאגר, אתחולו, המרת מצביעים ל-Offsets וגישה לטבלת הנתונים. */
 int create_shared_memory(void);
 void *map_shared_memory(int fd);
 int initialize_shared_memory(void *ptr);

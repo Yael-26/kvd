@@ -1,3 +1,4 @@
+/* תהליך הניהול של KVD: אתחול השירות, חלוקת חיבורים ופיקוח על Workers. */
 #define _GNU_SOURCE
 
 #include <limits.h>
@@ -71,6 +72,7 @@ static pid_t start_worker(
     const char *worker_path
 );
 
+/* מאתחלת את הדימון, מנהלת את משאבי השרת ומטפלת באירועי תהליכים וחיבורים. */
 int main(int argc, char *argv[])
 {
     (void)argc;
@@ -276,18 +278,7 @@ int main(int argc, char *argv[])
             _exit(EXIT_FAILURE);
 
         }
-        /* ניקוי משאבים שנשארו מהפעלה קודמת */
-        if (shm_unlink("/kvd_shared_memory") == -1 &&
-            errno != ENOENT) {
-
-            perror("shm_unlink stale shared memory");
-
-            cleanup(pidfile_fd, signal_fd, listening_fd, shm_fd, shm_map,
-                    mutex_initialized, shm_created, workers, worker_ipc_fds);
-
-            _exit(EXIT_FAILURE);
-        }
-
+        /* ניקוי נתיב Socket שנשאר מהפעלה קודמת */
         if (unlink(KVD_SOCKET_PATH) == -1 && errno != ENOENT) {
 
             perror("unlink stale socket");
@@ -579,6 +570,15 @@ int main(int argc, char *argv[])
                                 continue;
                             }
 
+                        } else if (message.type == WORKER_MSG_SHM_MUTEX_FATAL) {
+                            fprintf(
+                                stderr,
+                                "Worker #%d reported a fatal shared-memory mutex failure; shutting down.\n",
+                                i
+                            );
+                            shutdown_requested = 1;
+                            break;
+
                         } else {
 
                             fprintf(
@@ -615,6 +615,9 @@ int main(int argc, char *argv[])
                         worker_ipc_fds[i] = -1;
                         worker_ready[i] = 0;
                     }
+                }
+                if (shutdown_requested) {
+                    break;
                 }
                 if (poll_fds[0].revents & POLLIN) {
                     struct signalfd_siginfo signal_info;
@@ -718,6 +721,16 @@ int main(int argc, char *argv[])
                                     // בדיקה האם התהליך הסתיים בצורה רגילה
                                     if (WIFEXITED(status)) {
 
+                                        if (WEXITSTATUS(status) ==
+                                            WORKER_EXIT_SHM_MUTEX_FATAL) {
+                                            fprintf(
+                                                stderr,
+                                                "Worker #%d exited after a fatal shared-memory mutex failure; shutting down.\n",
+                                                i
+                                            );
+                                            shutdown_requested = 1;
+                                        }
+
                                         printf(
                                             "Worker #%d exited normally with code: %d\n",
                                             i,
@@ -755,6 +768,10 @@ int main(int argc, char *argv[])
                                         }
                                         worker_ipc_fds[i] = -1;
                                         worker_ready[i] = 0;
+                                    }
+
+                                    if (shutdown_requested) {
+                                        continue;
                                     }
 
                                     // אם המשבצת הושבתה, לא מנסים להפעיל אותה מחדש
@@ -901,6 +918,9 @@ int main(int argc, char *argv[])
                         mutex_initialized, shm_created, workers, worker_ipc_fds
                     );
                     _exit(EXIT_FAILURE);
+                }
+                if (shutdown_requested) {
+                    break;
                 }
                 if(poll_fds[1].revents & POLLIN){
                     int client_fd = accept_client(listening_fd);
@@ -1051,6 +1071,7 @@ int main(int argc, char *argv[])
 // פונקציה ליצירת Worker חדש
 // ==================================================
 
+/* יוצרת ערוץ IPC ומפעילה Worker עם גישה למשאבי הזיכרון המשותף. */
 static pid_t start_worker(
     int worker_index,
     int pidfile_fd,
@@ -1212,6 +1233,7 @@ static pid_t start_worker(
 // שחרור משאבי השרת
 // ==================================================
 
+/* משחררת באופן מסודר את משאבי ה-Master ואת תהליכי ה-Worker. */
 static void cleanup(
     int pidfile_fd,
     int signal_fd,
@@ -1250,6 +1272,8 @@ static void cleanup(
 
         if (result == -1 && errno != ECHILD) {
             perror("waitpid during cleanup");
+            // לא ניתן להוכיח שה-Worker הסתיים; יוצאים בלי לגעת בזיכרון המשותף.
+            _exit(EXIT_FAILURE);
         }
 
         workers[i] = -1;
@@ -1320,6 +1344,7 @@ static void cleanup(
 }
 
 
+/* בוחרת Worker זמין עם מספר החיבורים הפעילים הנמוך ביותר. */
 int select_worker(
     const pid_t workers[],
     const int worker_ipc_fds[],
@@ -1355,6 +1380,7 @@ int select_worker(
     return selected_worker;
 }
 
+/* מעבירה Worker הודעת IPC ואת מתאר חיבור הלקוח באמצעות SCM_RIGHTS. */
 int send_client_fd(
     int worker_ipc_fd,
     int client_fd,

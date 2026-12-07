@@ -1,3 +1,4 @@
+/* הגדרת הודעות ה-IPC והטיפוסים המשותפים בין Master ל-Worker. */
 #ifndef KVD_WORKER_PROTOCOL_H
 #define KVD_WORKER_PROTOCOL_H
 
@@ -14,6 +15,10 @@
 #define WORKER_MSG_READY UINT32_C(1)
 #define WORKER_MSG_NEW_CLIENT UINT32_C(2)
 #define WORKER_MSG_CONNECTION_CLOSED UINT32_C(3)
+#define WORKER_MSG_SHM_MUTEX_FATAL UINT32_C(4)
+
+/* קוד יציאה ייעודי למקרה שבו Worker מזהה כשל קטלני במיוטקס המשותף. */
+#define WORKER_EXIT_SHM_MUTEX_FATAL 70
 /*
  * הודעה שמדווחת ל-Master על מצב ה-Worker.
  * כל התהליכים רצים על אותה מערכת ולכן המבנה נשלח

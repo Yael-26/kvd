@@ -1,3 +1,4 @@
+/* יצירה ונעילה של קובץ PID למניעת הפעלה מקבילה של מופעי KVD. */
 #include <stdio.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -8,6 +9,7 @@
 #include <errno.h>
 
 
+/* יוצרת קובץ PID, נועלת אותו וכותבת אליו את מזהה התהליך הנוכחי. */
 int create_pidfile(void){
     int fd = open("/tmp/kvd.pid", O_WRONLY | O_CREAT, 0640);
     if(fd == -1){

@@ -1,3 +1,4 @@
+/* הגדרות מבנה ההודעות, הפעולות והמגבלות בפרוטוקול הלקוח והשרת. */
 #ifndef KVD_PROTOCOL_H
 #define KVD_PROTOCOL_H
 

@@ -1,3 +1,4 @@
+/* הקצאה, ניהול וגישה לטבלת מפתח-ערך בזיכרון משותף בין תהליכים. */
 #include "shared_memory.h"
 #include <string.h>
 #include <sys/mman.h>
@@ -10,6 +11,7 @@
 #include <stddef.h>
 #include <pthread.h>
 
+/* יוצרת אובייקט זיכרון משותף בגודל הקבוע של מאגר KVD. */
 int create_shared_memory(void)
 {
     int fd = shm_open("/kvd_shared_memory", O_CREAT | O_EXCL | O_RDWR, 0600);
@@ -27,6 +29,7 @@ int create_shared_memory(void)
     return fd;
 }
 
+/* ממפה את אובייקט הזיכרון המשותף למרחב הכתובות של התהליך. */
 void *map_shared_memory(int fd){
     void* ptr = mmap(NULL, KVD_SHM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if(ptr == MAP_FAILED){
@@ -35,6 +38,7 @@ void *map_shared_memory(int fd){
     }
     return ptr;
 }
+/* מאתחלת כותרת, מקצה ראשונית ומיוטקס תהליכי חסין בזיכרון המשותף. */
 int initialize_shared_memory(void *ptr){
     if (ptr == NULL || ptr == MAP_FAILED) {
         errno = EINVAL;
@@ -99,6 +103,7 @@ int initialize_shared_memory(void *ptr){
 }
 
 
+/* ממירה Offset יחסי למאגר למצביע לאחר בדיקת גבולות. */
 void *shm_offset_to_ptr(void *base, size_t shm_size, uint64_t offset)
 {
     if (base == NULL || base == MAP_FAILED) {
@@ -115,6 +120,7 @@ void *shm_offset_to_ptr(void *base, size_t shm_size, uint64_t offset)
 }
 
 
+/* ממירה מצביע בתוך המאגר ל-Offset שניתן לשתף בין תהליכים. */
 int shm_ptr_to_offset(void *base,
                       size_t shm_size,
                       const void *ptr,
@@ -148,6 +154,7 @@ int shm_ptr_to_offset(void *base,
 }
 
 
+/* מקצה אזור מתוך המאגר ומעדכנת Offset מיושר בכותרת המשותפת. */
 void *shm_alloc(void *base, size_t shm_size, size_t size)
 {
     if (base == NULL || base == MAP_FAILED || size == 0) {
@@ -179,6 +186,7 @@ void *shm_alloc(void *base, size_t shm_size, size_t size)
     return shm_offset_to_ptr(base, shm_size, alignas_allocation_offset);
 }
 
+/* מקצה ומאתחלת טבלת גיבוב, ומחזירה את מיקומה כ-Offset משותף. */
 kv_hash_table *create_hash_table(
     void *base,
     size_t shm_size,
@@ -213,6 +221,7 @@ kv_hash_table *create_hash_table(
 }
 
 
+/* מחשבת גיבוב וממפה אותו לאחד ה-Buckets בטבלת הגיבוב. */
 uint32_t hash_key(const char *key, uint32_t key_len)
 {
     uint32_t hash = 2166136261u;
@@ -225,6 +234,7 @@ uint32_t hash_key(const char *key, uint32_t key_len)
     return hash % KVD_HASH_BUCKETS;
 }
 
+/* נועלת את המיוטקס המשותף ומחזירה בנפרד מצבי התאוששות של נעילה חסינה. */
 int lock_shared_memory(shared_memory_header *header)
 {
     if (header == NULL) {
@@ -249,6 +259,7 @@ int lock_shared_memory(shared_memory_header *header)
     errno = ret;
     return -1;
 }
+/* מוסיפה או מעדכנת רשומה; הפונקציה מניחה שהנעילה כבר מוחזקת. */
 int kv_set_unlocked(
     void *base,
     size_t shm_size,
@@ -366,6 +377,7 @@ int kv_set_unlocked(
     // הצלחה: נוספה רשומה חדשה
     return 0;
 }
+/* עוטפת כתיבה לטבלה בנעילת המיוטקס המשותף. */
 int kv_set(
     void *base,
     size_t shm_size,
@@ -393,7 +405,6 @@ int kv_set(
     int ret = lock_shared_memory(header);
 
     if (ret == EOWNERDEAD) {
-        pthread_mutex_unlock(&header->shm_mutex);
         errno = EOWNERDEAD;
         return -1;
     }
@@ -423,6 +434,7 @@ int kv_set(
     return set_res;
 }
 
+/* מחפשת מפתח ומעתיקה את ערכו; הפונקציה מניחה שהנעילה כבר מוחזקת. */
 int kv_get_unlocked(
     void *base,
     size_t shm_size,
@@ -509,6 +521,7 @@ int kv_get_unlocked(
     // הגענו לסוף השרשרת ולא מצאנו את המפתח
     return 0;
 }
+/* עוטפת חיפוש בטבלה בנעילת המיוטקס המשותף. */
 int kv_get(
     void *base,
     size_t shm_size,
@@ -536,7 +549,6 @@ int kv_get(
     int ret = lock_shared_memory(header);
 
     if (ret == EOWNERDEAD) {
-        pthread_mutex_unlock(&header->shm_mutex);
         errno = EOWNERDEAD;
         return -1;
     }
@@ -565,6 +577,7 @@ int kv_get(
     return get_res;
 }
 
+/* מסירה מפתח משרשרת ה-Bucket; הפונקציה מניחה שהנעילה כבר מוחזקת. */
 int kv_delete_unlocked(
     void *base,
     size_t shm_size,
@@ -658,6 +671,7 @@ int kv_delete_unlocked(
     // המפתח לא נמצא בטבלה
     return 0;
 }
+/* עוטפת מחיקה מהטבלה בנעילת המיוטקס המשותף. */
 int kv_delete(
     void *base,
     size_t shm_size,
@@ -681,7 +695,6 @@ int kv_delete(
     int ret = lock_shared_memory(header);
 
     if (ret == EOWNERDEAD) {
-        pthread_mutex_unlock(&header->shm_mutex);
         errno = EOWNERDEAD;
         return -1;
     }

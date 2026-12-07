@@ -1,4 +1,5 @@
 
+/* לקוח שורת פקודה המתחבר לשרת KVD, מקודד בקשות ומציג תשובות. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,7 @@ static void print_menu(void);
  *                         MAIN
  * ============================================================ */
 
+/* מנהלת את חיבור הלקוח, קבלת הפקודות ומחזור שליחה וקבלת התשובות. */
 int main(void)
 {
     int sock_fd;
@@ -167,6 +169,7 @@ int main(void)
  *                     PARSE COMMAND
  * ============================================================ */
 
+/* מפרקת פקודת משתמש ומחזירה את הפעולה, המפתח והערך המתאימים. */
 static int parse_command(char *input,
                          kvd_opcode_t *opcode,
                          char *key,
@@ -261,6 +264,7 @@ static int parse_command(char *input,
  *                       PRINT MENU
  * ============================================================ */
 
+/* מציגה את הפקודות הנתמכות בממשק הלקוח. */
 static void print_menu(void)
 {
     printf("\nAvailable commands:\n");
@@ -273,6 +277,7 @@ static void print_menu(void)
 }
 
 
+/* מציגה הודעת שימוש לאחר קלט שאינו פקודה תקינה. */
 static void print_usage(void)
 {
     printf("Invalid command.\n");
@@ -284,6 +289,7 @@ static void print_usage(void)
  *                   CONNECT TO SERVER
  * ============================================================ */
 
+/* יוצרת חיבור Unix Domain Socket לשרת ומחזירה את מתאר החיבור. */
 int connect_to_server(void)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -315,6 +321,7 @@ int connect_to_server(void)
  *                       SEND REQUEST
  * ============================================================ */
 
+/* בונה Header ו-Payload לפי הפעולה ושולחת אותם לשרת. */
 int send_request(int sock_fd,
                  kvd_opcode_t opcode,
                  const char *key,
@@ -517,6 +524,7 @@ int send_request(int sock_fd,
  *                         SEND ALL
  * ============================================================ */
 
+/* שולחת את כל הנתונים, תוך התמודדות עם שליחה חלקית ו-EINTR. */
 int send_all(int sock_fd, const void *buffer, size_t length)
 {
     /* בדיקת ה-Socket */
@@ -574,6 +582,7 @@ int send_all(int sock_fd, const void *buffer, size_t length)
  *                         RECV ALL
  * ============================================================ */
 
+/* מקבלת את מספר הבתים המבוקש או מחזירה שגיאה אם החיבור נקטע. */
 int recv_all(int sock_fd, void *buffer, size_t length)
 {
     /* בדיקת ה-Socket */
@@ -635,6 +644,7 @@ int recv_all(int sock_fd, void *buffer, size_t length)
 /* ============================================================
  *                     RECEIVE RESPONSE
  * ============================================================ */
+/* מקבלת תשובה, מאמתת את הכותרת ומציגה את תוכנה לפי הפעולה. */
 int receive_response(int sock_fd,
                      kvd_opcode_t request_opcode,
                      uint32_t expected_request_id)
@@ -750,6 +760,7 @@ int receive_response(int sock_fd,
 }
 
 
+/* מאמתת את שדות הכותרת ואת התאמתה לבקשה שנשלחה. */
 int validate_response_header(uint32_t magic,
                              uint16_t opcode,
                              uint32_t request_id,

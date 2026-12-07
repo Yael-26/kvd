@@ -1,3 +1,4 @@
+/* שכבת תקשורת ה-Unix Socket: קבלת בקשות, קידוד פרוטוקול ושליחת תשובות. */
 #include "unix_socket.h"
 
 #include <sys/socket.h>
@@ -16,6 +17,7 @@
 /* Server socket                                                             */
 /* ------------------------------------------------------------------------- */
 
+/* יוצרת ומקשרת Unix Domain Socket לנתיב הקבוע של השרת. */
 int create_server_socket(void)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -46,6 +48,7 @@ int create_server_socket(void)
     return fd;
 }
 
+/* מעבירה את Socket השרת למצב האזנה לחיבורים נכנסים. */
 int start_server_listening(int server_fd)
 {
     if (listen(server_fd, KVD_LISTEN_BACKLOG) == -1) {
@@ -56,6 +59,7 @@ int start_server_listening(int server_fd)
     return 0;
 }
 
+/* מקבלת חיבור לקוח ומנסה שוב אם הקריאה נקטעה על ידי Signal. */
 int accept_client(int server_fd)
 {
     int client_fd;
@@ -77,6 +81,7 @@ int accept_client(int server_fd)
 /* Return values: 1 = complete, 0 = clean EOF, -1 = error/truncated message. */
 /* ------------------------------------------------------------------------- */
 
+/* קוראת זרם עד לקבלת כל הבתים, ומבדילה בין EOF נקי להודעה קטועה. */
 int recv_all(int fd, void *buffer, size_t length)
 {
     if (length > 0 && buffer == NULL) {
@@ -119,6 +124,7 @@ int recv_all(int fd, void *buffer, size_t length)
     return 1;
 }
 
+/* שולחת זרם עד להעברת כל הבתים, לרבות טיפול בשליחה חלקית. */
 int send_all(int fd, const void *buffer, size_t length)
 {
     if (length > 0 && buffer == NULL) {
@@ -161,6 +167,7 @@ int send_all(int fd, const void *buffer, size_t length)
 /* Wire layout: magic[4], opcode[2], request_id[4], payload_len[4] = 14.    */
 /* ------------------------------------------------------------------------- */
 
+/* מקודדת שדות כותרת למערך בתים קבוע בסדר הבתים של הרשת. */
 int serialize_header(const kvd_header_t *header, uint8_t *buffer)
 {
     if (header == NULL || buffer == NULL) {
@@ -181,6 +188,7 @@ int serialize_header(const kvd_header_t *header, uint8_t *buffer)
     return 0;
 }
 
+/* מפענחת מערך בתים לכותרת לוגית וממירה את סדר הבתים למארח. */
 int deserialize_header(const uint8_t *buffer, kvd_header_t *header)
 {
     if (buffer == NULL || header == NULL) {
@@ -206,6 +214,7 @@ int deserialize_header(const uint8_t *buffer, kvd_header_t *header)
     return 0;
 }
 
+/* בודקת מזהה פרוטוקול, סוג פעולה ומגבלות אורך של הכותרת. */
 int validate_header(const kvd_header_t *header)
 {
     if (header == NULL) {
@@ -246,6 +255,7 @@ int validate_header(const kvd_header_t *header)
     return 0;
 }
 
+/* מקבלת כותרת מלאה, מפענחת אותה ומוודאת את תקינותה. */
 int receive_header(int client_fd, kvd_header_t *header)
 {
     if (header == NULL) {
@@ -271,6 +281,7 @@ int receive_header(int client_fd, kvd_header_t *header)
     return 1;
 }
 
+/* מקבלת את גוף ההודעה בהתאם לאורך שאומת בכותרת. */
 int receive_payload(
     int client_fd,
     const kvd_header_t *header,
@@ -301,6 +312,7 @@ int receive_payload(
 /* Payload deserialization                                                   */
 /* ------------------------------------------------------------------------- */
 
+/* מפענחת Payload של SET ומוודאת שהאורכים תואמים למבנה הנתונים. */
 int deserialize_set_payload(
     const uint8_t *payload,
     size_t payload_len,
@@ -392,6 +404,7 @@ int deserialize_set_payload(
     return 0;
 }
 
+/* מפענחת Payload של GET או DEL, המכיל אורך מפתח ואת המפתח. */
 int deserialize_key_payload(
     const uint8_t *payload,
     size_t payload_len,
@@ -450,6 +463,7 @@ int deserialize_key_payload(
 /* Response serialization                                                    */
 /* ------------------------------------------------------------------------- */
 
+/* מקודדת ערך ואורכו ל-Payload תשובה בפורמט הפרוטוקול. */
 int serialize_value_payload(
     const char *value,
     size_t value_len,
@@ -486,6 +500,7 @@ int serialize_value_payload(
     return 0;
 }
 
+/* שולחת תשובת הצלחה הכוללת ערך ואורך עבור בקשת GET. */
 int send_response(
     int client_fd,
     uint32_t request_id,
@@ -524,6 +539,7 @@ int send_response(
     return 0;
 }
 
+/* שולחת הודעת טקסט עם כותרת תשובה או שגיאה משותפת. */
 static int send_text_response(
     int client_fd,
     uint32_t request_id,
@@ -565,6 +581,7 @@ static int send_text_response(
     return 0;
 }
 
+/* שולחת ללקוח תשובת שגיאה עם מזהה הבקשה המקורי. */
 int send_error_response(
     int client_fd,
     uint32_t request_id,
@@ -576,6 +593,7 @@ int send_error_response(
     );
 }
 
+/* שולחת ללקוח הודעת מצב עבור פעולות ששינו את המאגר. */
 int send_status_response(
     int client_fd,
     uint32_t request_id,
@@ -591,6 +609,7 @@ int send_status_response(
 /* Request dispatcher                                                        */
 /* ------------------------------------------------------------------------- */
 
+/* מטפלת בבקשה מלאה מול מאגר הנתונים ושולחת את התוצאה ללקוח. */
 int handle_client_request(
     int client_fd,
     void *shm_base,
